@@ -35,7 +35,7 @@ export function TailButton({
       const res = await toggleTail(tipId, join);
       if (res.error) {
         setList(before);
-        setError(res.error);
+        setError(res.error.includes("started") ? "For sent – kampen er startet (eller det er dit eget spil)." : res.error);
       }
     });
   }
@@ -58,7 +58,7 @@ export function TailButton({
             }`}
           >
             <span aria-hidden>🤝</span>
-            {on ? "You're on it" : "I'm on it"}
+            {on ? "Du spiller med" : "Jeg spiller med"}
           </button>
         ) : (
           <span className="text-base" aria-hidden>
@@ -79,7 +79,7 @@ export function TailButton({
               )}
             </span>
             <span className="text-xs text-muted">
-              {list.length === 1 ? `@${list[0].username} is on it` : `${list.length} on it`}
+              {list.length === 1 ? `@${list[0].username} spiller med` : `${list.length} spiller med`}
             </span>
           </span>
         )}

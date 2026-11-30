@@ -36,11 +36,14 @@ export function LeaderboardStandings({ ranked, unranked, minSettled }: { ranked:
                       Not ranked yet · needs {minSettled}+ settled tips
                     </p>
                   )}
-                  <div className={`flex items-center gap-3 px-4 py-3 ${isRanked && i === 0 ? "bg-warn-soft/50" : ""}`}>
+                  {/* Tight spacing so the name gets as much of the line as possible (never wraps – long names end in "…") */}
+                  <div className={`flex items-center gap-2 px-3 py-3 ${isRanked && i === 0 ? "bg-warn-soft/50" : ""}`}>
                     <RankBadge rank={isRanked ? i + 1 : null} />
-                    <Avatar url={r.avatar_url} name={r.username} size={36} />
+                    <Avatar url={r.avatar_url} name={r.username} size={32} />
                     <div className="min-w-0 flex-1">
-                      <p className={`truncate font-semibold ${isRanked ? "text-ink" : "text-ink-2"}`}>@{r.username}</p>
+                      <p className={`truncate text-[15px] font-semibold ${isRanked ? "text-ink" : "text-ink-2"}`} title={`@${r.username}`}>
+                        @{r.username}
+                      </p>
                       <p className="truncate text-xs text-muted">
                         <span className="font-mono">
                           {r.wins}–{r.losses}–{r.voids}
@@ -64,17 +67,18 @@ export function LeaderboardStandings({ ranked, unranked, minSettled }: { ranked:
       </Card>
 
       {/* Tablet/desktop: full table */}
+      {/* Every cell stays on one line: the name column takes the free space and long names end in "…" */}
       <Card className="hidden overflow-x-auto sm:block">
-        <table className="w-full text-sm">
+        <table className="w-full whitespace-nowrap text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
-              <th className="px-4 py-3">#</th>
-              <th className="px-4 py-3">Tipster</th>
-              <th className="px-4 py-3 text-right">W–L–V</th>
-              <th className="px-4 py-3 text-right">Hit rate</th>
-              <th className="px-4 py-3 text-right">Staked</th>
-              <th className="px-4 py-3 text-right">Profit</th>
-              <th className="px-4 py-3 text-right">ROI</th>
+              <th className="py-3 pl-4 pr-2">#</th>
+              <th className="w-full px-3 py-3">Tipster</th>
+              <th className="px-3 py-3 text-right">W–L–V</th>
+              <th className="px-3 py-3 text-right">Hit</th>
+              <th className="hidden px-3 py-3 text-right md:table-cell">Staked</th>
+              <th className="px-3 py-3 text-right">Profit</th>
+              <th className="py-3 pl-3 pr-4 text-right">ROI</th>
             </tr>
           </thead>
           <tbody>
@@ -82,23 +86,25 @@ export function LeaderboardStandings({ ranked, unranked, minSettled }: { ranked:
               const isRanked = i < ranked.length;
               return (
                 <tr key={r.user_id} className={`border-b border-line last:border-0 ${isRanked ? "" : "text-muted"}`}>
-                  <td className="px-4 py-3">
+                  <td className="py-3 pl-4 pr-2">
                     <RankBadge rank={isRanked ? i + 1 : null} />
                   </td>
-                  <td className="px-4 py-3 font-medium">
-                    <span className="inline-flex items-center gap-2 align-middle">
+                  <td className="w-full max-w-0 px-3 py-3 font-medium">
+                    <span className="flex min-w-0 items-center gap-2">
                       <Avatar url={r.avatar_url} name={r.username} size={28} />
-                      @{r.username}
+                      <span className="min-w-0 truncate" title={`@${r.username}`}>
+                        @{r.username}
+                      </span>
+                      {r.pending > 0 && <span className="hidden shrink-0 text-xs font-normal text-warn md:inline">{r.pending} open</span>}
                     </span>
-                    {r.pending > 0 && <span className="ml-2 text-xs text-warn">{r.pending} open</span>}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono">
+                  <td className="px-3 py-3 text-right font-mono">
                     {r.wins}–{r.losses}–{r.voids}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono">{r.hit_rate === null ? "—" : `${Number(r.hit_rate)}%`}</td>
-                  <td className="px-4 py-3 text-right font-mono">{r.staked.toFixed(1)}u</td>
-                  <td className={`px-4 py-3 text-right font-mono ${profitClass(r.profit)}`}>{fmtUnits(r.profit)}</td>
-                  <td className={`px-4 py-3 text-right font-mono font-semibold ${profitClass(r.roi)}`}>
+                  <td className="px-3 py-3 text-right font-mono">{r.hit_rate === null ? "—" : `${Number(r.hit_rate)}%`}</td>
+                  <td className="hidden px-3 py-3 text-right font-mono md:table-cell">{r.staked.toFixed(1)}u</td>
+                  <td className={`px-3 py-3 text-right font-mono ${profitClass(r.profit)}`}>{fmtUnits(r.profit)}</td>
+                  <td className={`py-3 pl-3 pr-4 text-right font-mono font-semibold ${profitClass(r.roi)}`}>
                     {r.roi === null ? "—" : `${r.roi > 0 ? "+" : ""}${r.roi.toFixed(1)}%`}
                   </td>
                 </tr>

@@ -4,6 +4,7 @@ import { countsOnLeaderboard, promoBadge } from "@/lib/promos";
 import { isCombo, type TipView } from "@/lib/types";
 import { Avatar } from "./Avatar";
 import { BookmakerLogo } from "./BookmakerLogo";
+import { TailToggle } from "./TailToggle";
 import { TeamLogo } from "./TeamLogo";
 
 const TZ = "Europe/Copenhagen";
@@ -16,7 +17,9 @@ const dayMonth = (iso: string) =>
 const clock = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ }).format(new Date(iso));
 
-export type RowCounts = { comments: number; reactions: number; tails: number };
+export type RowCounts = { comments: number; reactions: number };
+/** 🤝 for this row: how many play along, whether I do, and whether I may still join/leave. */
+export type TailState = { count: number; mine: boolean; canTail: boolean };
 
 /** Phone: the odds box itself carries the result colour. */
 const ODDS_BOX_PHONE: Record<TipView["status"], string> = {
@@ -92,28 +95,30 @@ function MatchLine({ tip }: { tip: TipView }) {
 }
 
 /** One spilforslag as a compact list row; the whole row opens the tip's own page. */
-export function TipRow({ tip, counts }: { tip: TipView; counts: RowCounts }) {
+export function TipRow({ tip, counts, tail }: { tip: TipView; counts: RowCounts; tail: TailState }) {
   const combo = isCombo(tip);
   const pick = combo ? tip.legs!.map((l) => l.selection).join(" + ") : tip.selection;
   const badge = promoBadge(tip);
   const profit = tipProfit(tip);
   const league = combo ? null : tip.league;
 
+  // The whole row opens the tip (a link stretched over it); the 🤝 button sits on top and only toggles.
   return (
-    <Link
-      href={`/t/${tip.share_slug}`}
-      className="group flex items-center gap-3 px-3 py-3 transition hover:bg-subtle/60 sm:gap-4 sm:px-4"
-      aria-label={`${pick} – ${combo ? `kombi med ${tip.legs!.length} kampe` : `${tip.home_team} mod ${tip.away_team}`}, odds ${fmtOdds(tip.boosted_odds ?? tip.odds)}, ${STATUS_LABEL[tip.status]}`}
-    >
+    <div className="group relative flex items-center gap-3 px-3 py-3 transition hover:bg-subtle/60 sm:gap-4 sm:px-4">
+      <Link
+        href={`/t/${tip.share_slug}`}
+        className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        aria-label={`${pick} – ${combo ? `kombi med ${tip.legs!.length} kampe` : `${tip.home_team} mod ${tip.away_team}`}, odds ${fmtOdds(tip.boosted_odds ?? tip.odds)}, ${STATUS_LABEL[tip.status]}`}
+      />
       {/* When */}
-      <span className="flex w-11 shrink-0 flex-col items-center text-center sm:w-14">
+      <span className="pointer-events-none flex w-11 shrink-0 flex-col items-center text-center sm:w-14">
         <span className="text-[11px] leading-tight text-muted sm:text-xs">{weekday(tip.kickoff_at)}</span>
         <span className="text-[11px] leading-tight text-muted sm:text-xs">{dayMonth(tip.kickoff_at)}</span>
         <span className="mt-0.5 font-mono text-sm font-semibold text-ink">{clock(tip.kickoff_at)}</span>
       </span>
 
       {/* Teams, pick, meta – one column, so the pick gets the width */}
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <span className="pointer-events-none flex min-w-0 flex-1 flex-col gap-1.5">
         <MatchLine tip={tip} />
         <span className="flex min-w-0">
           <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-win-soft px-2 py-1 text-[13px] font-semibold leading-snug text-win sm:px-2.5 sm:text-sm">
@@ -136,18 +141,20 @@ export function TipRow({ tip, counts }: { tip: TipView; counts: RowCounts }) {
           <span className="sm:hidden">· {fmtStake(tip.stake_units)}</span>
           {badge && <span className="rounded bg-boost-soft px-1 text-[10px] font-bold text-boost">{badge}</span>}
           {!countsOnLeaderboard(tip) && <span className="rounded px-1 text-[10px] ring-1 ring-line">uden for leaderboard</span>}
-          {(counts.comments > 0 || counts.reactions > 0 || counts.tails > 0) && (
+          {(counts.comments > 0 || counts.reactions > 0) && (
             <span className="flex items-center gap-2 text-muted">
               {counts.comments > 0 && <span title="Kommentarer">💬 {counts.comments}</span>}
               {counts.reactions > 0 && <span title="Reaktioner">🔥 {counts.reactions}</span>}
-              {counts.tails > 0 && <span title="Er med">🤝 {counts.tails}</span>}
             </span>
           )}
+        </span>
+        <span className="pointer-events-auto flex empty:hidden">
+          <TailToggle tipId={tip.id} count={tail.count} mine={tail.mine} canTail={tail.canTail} />
         </span>
       </span>
 
       {/* Numbers */}
-      <span className="flex shrink-0 items-stretch gap-1.5 sm:gap-2">
+      <span className="pointer-events-none flex shrink-0 items-stretch gap-1.5 sm:gap-2">
         <span className="hidden w-[4.5rem] flex-col items-center justify-center rounded-xl bg-subtle py-1.5 sm:flex">
           <span className="text-[11px] text-muted">Indsats</span>
           <span className="font-mono text-base font-semibold text-ink">{fmtStake(tip.stake_units)}</span>
@@ -178,9 +185,9 @@ export function TipRow({ tip, counts }: { tip: TipView; counts: RowCounts }) {
         </span>
       </span>
 
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="hidden h-4 w-4 shrink-0 text-faint transition group-hover:text-ink-2 sm:block" aria-hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="pointer-events-none hidden h-4 w-4 shrink-0 text-faint transition group-hover:text-ink-2 sm:block" aria-hidden>
         <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
-    </Link>
+    </div>
   );
 }

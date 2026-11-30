@@ -253,7 +253,13 @@ export default async function Home({
               const counts = {
                 comments: s?.comments.length ?? 0,
                 reactions: s ? Object.values(s.reactions).reduce((n, r) => n + r.count, 0) : 0,
-                tails: tails.get(t.id)?.length ?? 0,
+              };
+              const onIt = tails.get(t.id) ?? [];
+              const tail = {
+                count: onIt.length,
+                mine: onIt.some((u) => u.user_id === user.id),
+                // not your own tip, and only until kickoff (the database checks the same)
+                canTail: t.author_id !== user.id && t.status === "pending" && Date.parse(t.kickoff_at) > now,
               };
               return (
                 <li key={t.id}>
@@ -262,7 +268,7 @@ export default async function Home({
                       {view === "upcoming" ? "⏳ Startet – venter på resultat" : "Startede og afgjorte"}
                     </h2>
                   )}
-                  <TipRow tip={t} counts={counts} />
+                  <TipRow tip={t} counts={counts} tail={tail} />
                 </li>
               );
             })}
