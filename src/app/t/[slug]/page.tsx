@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { deleteTip } from "@/app/actions";
 import { getAuth, getMyProfile } from "@/lib/supabase/server";
 import { fmtKickoff, fmtOdds, effectiveOdds } from "@/lib/format";
 import { getSharedTip } from "@/lib/sharedTip";
@@ -103,12 +104,18 @@ export default async function SharedTipPage({ params, searchParams }: Props) {
         {canEdit && (
           <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
             <span className="text-xs text-muted">You can change this bet until kickoff.</span>
-            <Link
-              href={`/edit/${tip.share_slug}`}
-              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent-soft"
-            >
-              Edit bet
-            </Link>
+            <span className="flex items-center gap-2">
+              <form action={deleteTip}>
+                <input type="hidden" name="tipId" value={tip.id} />
+                <button className="rounded-lg px-3 py-1.5 text-xs text-muted hover:bg-loss-soft hover:text-loss">Delete</button>
+              </form>
+              <Link
+                href={`/edit/${tip.share_slug}`}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent-soft"
+              >
+                Edit bet
+              </Link>
+            </span>
           </div>
         )}
       </TipCard>

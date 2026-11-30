@@ -605,3 +605,27 @@ export async function toggleReaction(tipId: string, reaction: string, on: boolea
   revalidatePath("/");
   return {};
 }
+
+// ───────── 👑 admins ─────────
+
+/** Make a member admin (or step down yourself). Rules live in the database: set_member_role, migration 0016. */
+export async function setMemberRole(fd: FormData) {
+  const groupId = str(fd, "groupId");
+  const userId = str(fd, "userId");
+  const username = str(fd, "username");
+  const role = str(fd, "role") === "member" ? "member" : "admin";
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_member_role", { p_group: groupId, p_user: userId, p_role: role });
+  if (error) {
+    redirect(
+      withParam(
+        "/",
+        "error",
+        error.code === "PGRST202" ? "Flere admins er ikke sat op i databasen endnu – kør migration 0016_more_admins.sql i Supabase." : error.message,
+      ),
+    );
+  }
+  revalidatePath("/");
+  redirect(withParam("/", "notice", role === "admin" ? `@${username} er nu admin 👑` : "Du er ikke længere admin."));
+}

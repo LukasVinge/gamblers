@@ -1,27 +1,26 @@
 import Link from "next/link";
 import QRCode from "qrcode";
-import { deleteTip, regenerateInvite } from "./actions";
+import { regenerateInvite } from "./actions";
 import { getAuth } from "@/lib/supabase/server";
 import { getMainGroup } from "@/lib/group";
 import { getBaseUrl } from "@/lib/url";
-import { getTails, type TailUser } from "@/lib/tails";
+import { getTails } from "@/lib/tails";
 import { inviteMessage, openTipsDigest } from "@/lib/shareText";
-import { legsMissing, TIP_SELECT, TIP_SELECT_BASIC, toTipView, type TipRow } from "@/lib/types";
+import { legsMissing, TIP_SELECT, TIP_SELECT_BASIC, toTipView, type TipRow as TipDbRow } from "@/lib/types";
 import { sortBookmakers } from "@/lib/bookmakerLogo";
 import { orderFeed } from "@/lib/feedOrder";
 import type { BookmakerOption } from "@/components/BetFields";
-import { BookmakerFilter } from "@/components/BookmakerFilter";
+import { BookmakerFilter, TipsterFilter } from "@/components/BookmakerFilter";
+import { TipRow } from "@/components/TipRow";
 import { GroupHeader, NotInGroup } from "@/components/GroupHeader";
 import { SegmentedLinks } from "@/components/Segmented";
 import { Avatar } from "@/components/Avatar";
 import { InstallHint } from "@/components/InstallHint";
 import { NotificationToggle } from "@/components/NotificationToggle";
 import { RemoveMemberButton } from "@/components/RemoveMemberButton";
-import { TipSocial } from "@/components/TipSocial";
-import { emptyReactions, getSocial } from "@/lib/social";
-import { SettleForm } from "@/components/SettleForm";
+import { MakeAdminButton } from "@/components/MakeAdminButton";
+import { getSocial } from "@/lib/social";
 import { ShareSheet } from "@/components/ShareSheet";
-import { TipCard } from "@/components/TipCard";
 import { btnGhost, btnPrimary, Card, Notice } from "@/components/ui";
 
 type View = "upcoming" | "settled" | "all";
@@ -55,7 +54,7 @@ function Landing() {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; error?: string; notice?: string; fixture?: string; bm?: string }>;
+  searchParams: Promise<{ view?: string; error?: string; notice?: string; fixture?: string; bm?: string; by?: string }>;
 }) {
   const { supabase, user } = await getAuth();
   if (!user) return <Landing />;
@@ -70,11 +69,14 @@ export default async function Home({
   const fixtureId = /^\d+$/.test(sp.fixture ?? "") ? Number(sp.fixture) : null;
   // ?bm=2,14 → only spilforslag from these bookmakers
   const bmIds = [...new Set((sp.bm ?? "").split(",").filter((x) => /^\d+$/.test(x)).map(Number))];
+  // ?by=<user id> → only one tipster's spilforslag
+  const byId = /^[0-9a-f-]{36}$/i.test(sp.by ?? "") ? sp.by! : null;
 
   const tipsQuery = (select: string) => {
     let q = supabase.from("tips").select(select).eq("group_id", id).limit(100);
     if (fixtureId) q = q.eq("fixture_id", fixtureId);
     if (bmIds.length) q = q.in("bookmaker_id", bmIds);
+    if (byId) q = q.eq("author_id", byId);
     if (view === "upcoming") q = q.eq("status", "pending").order("kickoff_at", { ascending: true });
     else if (view === "settled") q = q.neq("status", "pending").order("kickoff_at", { ascending: false });
     else q = q.order("kickoff_at", { ascending: false });
@@ -90,7 +92,7 @@ export default async function Home({
   // Before migration 0012 there's no tip_legs table – load the feed without combo matches.
   const { data: tipRows } = legsMissing(firstTips.error) ? await tipsQuery(TIP_SELECT_BASIC) : firstTips;
 
-  const tips = ((tipRows ?? []) as unknown as TipRow[]).map(toTipView);
+  const tips = ((tipRows ?? []) as unknown as TipDbRow[]).map(toTipView);
   const allTips = (tipBookmakers ?? []) as { bookmaker_id: number; author_id: string }[];
   const totalTips = allTips.length;
   // Filter chips: only bookmakers the group has actually used (plus any already selected)
@@ -98,11 +100,6 @@ export default async function Home({
   const filterBookmakers = sortBookmakers(((bookmakers ?? []) as BookmakerOption[]).filter((b) => usedBm.has(b.id)));
   const members = (memberRows ?? []) as unknown as Member[];
   const isAdmin = members.some((m) => m.user_id === user.id && m.role === "admin");
-
-  const meMember = members.find((m) => m.user_id === user.id);
-  const me: TailUser | null = meMember
-    ? { user_id: user.id, username: meMember.profile?.username ?? "me", avatar_url: meMember.profile?.avatar_url ?? null }
-    : null;
 
   // One parallel round trip for everything else:
   //  · 🤝 who's on which tip
@@ -127,8 +124,20 @@ export default async function Home({
   const { coming, started: startedTips } = orderFeed(tips, now);
   const feed = view === "settled" ? tips : [...coming, ...startedTips];
   const firstStarted = view === "settled" ? -1 : coming.length;
-  const bmParam = bmIds.length ? `&bm=${bmIds.join(",")}` : "";
-  const back = `/?view=${view}${bmParam}`;
+  // Links that keep the other filters: view + sites + tipster
+  const feedHref = (o: { view?: View; bm?: number[]; by?: string | null }) => {
+    const p = new URLSearchParams({ view: o.view ?? view });
+    const bm = o.bm ?? bmIds;
+    if (bm.length) p.set("bm", bm.join(","));
+    const by = o.by === undefined ? byId : o.by;
+    if (by) p.set("by", by);
+    return `/?${p.toString().replace(/%2C/g, ",")}`;
+  };
+  const filtered = bmIds.length > 0 || byId !== null;
+  // Tipster chips: members who have posted something (plus one already selected)
+  const tipsters = members
+    .filter((m) => tipCounts.has(m.user_id) || m.user_id === byId)
+    .map((m) => ({ id: m.user_id, username: m.profile?.username ?? "member", avatar_url: m.profile?.avatar_url ?? null }));
 
   const needsFriends = isAdmin && inviteUrl !== null && members.length < 2;
   const needsTips = (totalTips ?? 0) === 0;
@@ -192,9 +201,9 @@ export default async function Home({
           active={view}
           className="sm:w-80"
           items={[
-            { key: "upcoming", href: `/?view=upcoming${bmParam}`, label: "Upcoming" },
-            { key: "settled", href: `/?view=settled${bmParam}`, label: "Settled" },
-            { key: "all", href: `/?view=all${bmParam}`, label: "All" },
+            { key: "upcoming", href: feedHref({ view: "upcoming" }), label: "Upcoming" },
+            { key: "settled", href: feedHref({ view: "settled" }), label: "Settled" },
+            { key: "all", href: feedHref({ view: "all" }), label: "All" },
           ]}
         />
         {view === "upcoming" && tips.length > 1 && (
@@ -209,73 +218,56 @@ export default async function Home({
         )}
       </div>
 
-      {filterBookmakers.length > 1 && <BookmakerFilter bookmakers={filterBookmakers} selected={bmIds} view={view} />}
+      {(filterBookmakers.length > 1 || tipsters.length > 1) && (
+        <div className="space-y-2">
+          {tipsters.length > 1 && <TipsterFilter tipsters={tipsters} selected={byId} hrefFor={(by) => feedHref({ by })} />}
+          {filterBookmakers.length > 1 && (
+            <BookmakerFilter bookmakers={filterBookmakers} selected={bmIds} hrefFor={(bm) => feedHref({ bm })} />
+          )}
+        </div>
+      )}
 
       {tips.length === 0 ? (
         <Card className="space-y-3 p-8 text-center text-muted">
           <p>
-            {bmIds.length
-              ? "Ingen spilforslag fra de valgte sites her."
+            {filtered
+              ? "Ingen spilforslag med de valgte filtre her."
               : view === "upcoming"
                 ? "No open spilforslag right now – find a match in the Kampprogram."
                 : "Nothing here yet."}
           </p>
-          {view === "upcoming" && !bmIds.length && (
+          {view === "upcoming" && !filtered && (
             <Link href="/kampprogram" className={btnPrimary}>
               Open Kampprogram
             </Link>
           )}
         </Card>
       ) : (
-        <ul className="space-y-3">
-          {feed.map((t, i) => {
-            const started = Date.parse(t.kickoff_at) <= now;
-            // divider between the coming matches and the ones that have already started
-            const divider = i === firstStarted && i > 0;
-            const canSettle = (t.author_id === user.id || isAdmin) && (started || t.status !== "pending");
-            const canDelete = t.author_id === user.id && t.status === "pending" && !started;
-            return (
-              <li key={t.id}>
-                {divider && (
-                  <h2 className="mb-3 mt-6 text-xs font-semibold uppercase tracking-wide text-muted">
-                    {view === "upcoming" ? "⏳ Startet – venter på resultat" : "Startede og afgjorte"}
-                  </h2>
-                )}
-                <TipCard
-                  tip={t}
-                  showReasoning="clamp"
-                  shareUrl={tipUrl(t.share_slug)}
-                  social={
-                    <TipSocial
-                      tipId={t.id}
-                      tails={tails.get(t.id) ?? []}
-                      me={me}
-                      canTail={t.author_id !== user.id && t.status === "pending" && !started}
-                      social={social ? (social.get(t.id) ?? { comments: [], reactions: emptyReactions() }) : null}
-                      isAdmin={isAdmin}
-                    />
-                  }
-                >
-                  {canSettle && <SettleForm tipId={t.id} current={t.status} back={back} />}
-                  {canDelete && (
-                    <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
-                      <Link
-                        href={`/edit/${t.share_slug}`}
-                        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent-soft"
-                      >
-                        Edit bet
-                      </Link>
-                      <form action={deleteTip}>
-                        <input type="hidden" name="tipId" value={t.id} />
-                        <button className="text-xs text-muted hover:text-loss">Delete</button>
-                      </form>
-                    </div>
+        // Compact list: one row per spilforslag; the row opens it (comments, reactions, settle, edit live there)
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-line">
+            {feed.map((t, i) => {
+              // divider between the coming matches and the ones that have already started
+              const divider = i === firstStarted && i > 0;
+              const s = social?.get(t.id);
+              const counts = {
+                comments: s?.comments.length ?? 0,
+                reactions: s ? Object.values(s.reactions).reduce((n, r) => n + r.count, 0) : 0,
+                tails: tails.get(t.id)?.length ?? 0,
+              };
+              return (
+                <li key={t.id}>
+                  {divider && (
+                    <h2 className="border-b border-line bg-subtle px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                      {view === "upcoming" ? "⏳ Startet – venter på resultat" : "Startede og afgjorte"}
+                    </h2>
                   )}
-                </TipCard>
-              </li>
-            );
-          })}
-        </ul>
+                  <TipRow tip={t} counts={counts} />
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
       )}
 
       <div className={`grid gap-4 ${inviteUrl ? "sm:grid-cols-2" : ""}`}>
@@ -306,12 +298,15 @@ export default async function Home({
                     {m.user_id === user.id && <span className="ml-1.5 text-xs text-faint">(you)</span>}
                   </span>
                   {m.role !== "admin" && m.user_id !== user.id && (
-                    <RemoveMemberButton
-                      groupId={id}
-                      userId={m.user_id}
-                      username={m.profile?.username ?? "member"}
-                      tipCount={tipCounts.get(m.user_id) ?? 0}
-                    />
+                    <span className="flex shrink-0 items-center gap-1">
+                      <MakeAdminButton groupId={id} userId={m.user_id} username={m.profile?.username ?? "member"} />
+                      <RemoveMemberButton
+                        groupId={id}
+                        userId={m.user_id}
+                        username={m.profile?.username ?? "member"}
+                        tipCount={tipCounts.get(m.user_id) ?? 0}
+                      />
+                    </span>
                   )}
                 </li>
               ))}
